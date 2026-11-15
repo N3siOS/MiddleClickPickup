@@ -40,9 +40,11 @@ import java.util.logging.Level;
  *   <li>If the target block's item is already in the hotbar, the matching
  *       slot becomes the active slot.</li>
  *   <li>Otherwise the whole stack is moved from storage (then backpack) into
- *       an empty hotbar slot, or into the active slot when the hotbar is full
- *       (the displaced stack is put back into storage and drops only if the
- *       whole inventory is full).</li>
+ *       an empty hotbar slot, or into the first hotbar slot that holds
+ *       neither a weapon nor a tool (the displaced stack is put back into
+ *       storage and drops only if the whole inventory is full). Hotbar slots
+ *       holding a weapon or a tool are never displaced; if every slot holds
+ *       a weapon or a tool, nothing happens.</li>
  *   <li>If the player owns the item nowhere, nothing happens.</li>
  * </ul>
  *
@@ -284,31 +286,45 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
             return true;
         }
 
-        // Fallback: the hotbar is full -> swap with the active slot.
-        final byte activeSlot = hotbarComponent.getActiveSlot();
-        if (activeSlot == InventoryComponent.INACTIVE_SLOT_INDEX) return false;
+        // Fallback: the first hotbar slot that holds neither a weapon nor a
+        // tool. Weapons and tools are never displaced by a pick.
+        for (short slot = 0; slot < hotbar.getCapacity(); slot++) {
+            final var occupiedStack = hotbar.getItemStack(slot);
+            if (ItemStack.isEmpty(occupiedStack) || isWeaponOrTool(occupiedStack)) continue;
 
-        final var activeStack = hotbar.getItemStack(activeSlot);
-        if (ItemStack.isEmpty(activeStack)) return false;
+            final var removeTransaction = source.removeItemStackFromSlot(sourceSlot, sourceStack, fullStack.getQuantity());
+            if (!removeTransaction.succeeded()) return false;
 
-        final var removeTransaction = source.removeItemStackFromSlot(sourceSlot, sourceStack, fullStack.getQuantity());
-        if (!removeTransaction.succeeded()) return false;
+            final var replaceTransaction = hotbar.replaceItemStackInSlot(slot, occupiedStack, fullStack);
+            if (!replaceTransaction.succeeded()) {
+                SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, sourceSlot, fullStack);
+                return false;
+            }
 
-        final var replaceTransaction = hotbar.replaceItemStackInSlot(activeSlot, activeStack, fullStack);
-        if (!replaceTransaction.succeeded()) {
-            SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, sourceSlot, fullStack);
-            return false;
+            // Put the displaced stack back into hotbar/storage/backpack; it drops
+            // only when the whole inventory is full (native addOrDrop semantics).
+            final var combined = InventoryComponent.getCombined(commandBuffer, ref, InventoryComponent.HOTBAR_STORAGE_BACKPACK);
+            SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, combined, occupiedStack);
+
+            hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
+            syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
+            LOGGER.at(Level.FINE).log("Pick block: swapped %dx '%s' into hotbar slot %d", fullStack.getQuantity(), fullStack.getItemId(), slot);
+            return true;
         }
 
-        // Put the displaced stack back into hotbar/storage/backpack; it drops
-        // only when the whole inventory is full (native addOrDrop semantics).
-        final var combined = InventoryComponent.getCombined(commandBuffer, ref, InventoryComponent.HOTBAR_STORAGE_BACKPACK);
-        SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, combined, activeStack);
-        // The active slot itself did not change, but its content did: re-assert
-        // it so the client re-reads the slot and refreshes the held item.
-        syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
-        LOGGER.at(Level.FINE).log("Pick block: swapped %dx '%s' into active hotbar slot %d", fullStack.getQuantity(), fullStack.getItemId(), activeSlot);
-        return true;
+        // Every hotbar slot holds a weapon or a tool: nothing is displaced.
+        LOGGER.at(Level.FINE).log("Pick block: no usable hotbar slot for '%s' (hotbar full of weapons/tools)", fullStack.getItemId());
+        return false;
+    }
+
+    /**
+     * Determines whether the stack holds a weapon or a tool, using the same
+     * classification as the native {@code InventoryUtils} pickup routing.
+     */
+    private static boolean isWeaponOrTool(@Nullable final ItemStack stack) {
+        if (ItemStack.isEmpty(stack)) return false;
+        final var item = stack.getItem();
+        return item != null && (item.getWeapon() != null || item.getTool() != null);
     }
 
     /**
