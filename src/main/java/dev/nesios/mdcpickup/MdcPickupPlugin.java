@@ -33,6 +33,13 @@ public final class MdcPickupPlugin extends JavaPlugin {
         // type here guarantees the pack's child asset can resolve it.
         Interaction.CODEC.register(MdcPickupPickBlockInteraction.INTERACTION_TYPE, MdcPickupPickBlockInteraction.class, MdcPickupPickBlockInteraction.CODEC);
 
+        // The interaction reads this on every pick, so runtime config changes
+        // apply immediately.
+        MdcPickupPickBlockInteraction.setMergeWithHotbarSupplier(() -> {
+            var pickConfig = this.pickConfig.get();
+            return pickConfig == null || pickConfig.isMergeWithHotbar();
+        });
+
         this.getEntityStoreRegistry().registerSystem(new PickInteractionSystem(this.pickConfig));
         this.getLogger().atInfo().log("MdcPickup: server-side pick-block interaction enabled for Adventure mode.");
     }

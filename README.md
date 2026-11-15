@@ -1,6 +1,6 @@
 # MdcPickup
 
-[![Version](https://img.shields.io/badge/version-1.1.0-blue)]()
+[![Version](https://img.shields.io/badge/version-1.2.0-blue)]()
 [![Hytale](https://img.shields.io/badge/Hytale-0.7.7-green)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
@@ -25,7 +25,7 @@ No network packets are intercepted and **no client mod is required**.
 3. A server ECS system checks every Adventure player and adds the missing binding to their `Interactions` component: `Pick` → `Nesios_MdcPickup_Pick`.
 4. On middle-click, the client starts the chain (it sees the mod's interaction as the generic `SimpleBlockInteraction` protocol type, so any vanilla client can run it) and sends the targeted block position.
 5. The server then runs `MdcPickupPickBlockInteraction`:
-   - **item already in the hotbar** → that slot becomes the active slot (and the client's hotbar selector is updated through the native `SetActiveSlot` packet);
+   - **item already in the hotbar** → that slot becomes the active slot (and the client's hotbar selector is updated through the native `SetActiveSlot` packet). With `MergeWithHotbar` enabled, the hotbar stack is first filled with matching items from storage and backpack, up to the max stack size;
    - **otherwise** → the whole stack is moved from storage (then backpack) into an empty hotbar slot, or into the active slot when the hotbar is full (the displaced stack is put back into the inventory; it drops only if the whole inventory is full);
    - **item owned nowhere** → nothing happens.
 
@@ -82,13 +82,15 @@ Available options:
 | --- | --- | --- |
 | `Enabled` | `true` | Enables or disables the `Pick` binding. |
 | `SkipCreative` | `true` | In Creative mode, removes the binding added by the mod so vanilla behaviour is preserved. Existing bindings are never overwritten. |
+| `MergeWithHotbar` | `true` | When the target block's item is already in the hotbar, fills that stack with matching items from storage and backpack (up to the max stack size) before activating the slot. |
 
 Example:
 
 ```json
 {
   "Enabled": true,
-  "SkipCreative": true
+  "SkipCreative": true,
+  "MergeWithHotbar": true
 }
 ```
 

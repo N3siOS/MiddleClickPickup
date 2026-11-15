@@ -22,6 +22,7 @@ import org.joml.Vector3i;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -72,6 +73,28 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
 
     private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
 
+    /**
+     * Supplies the {@code MergeWithHotbar} config option. Set by the plugin
+     * during {@code setup()}; {@code null} (or a {@code null} value) means
+     * the default, enabled behaviour.
+     */
+    @Nullable
+    private static volatile Supplier<Boolean> mergeWithHotbarSupplier;
+
+    /**
+     * Wires the {@code MergeWithHotbar} config option into this interaction.
+     * The supplier is read on every pick, so runtime config changes apply
+     * immediately.
+     */
+    public static void setMergeWithHotbarSupplier(@Nullable final Supplier<Boolean> supplier) {
+        mergeWithHotbarSupplier = supplier;
+    }
+
+    private static boolean isMergeWithHotbarEnabled() {
+        final var supplier = mergeWithHotbarSupplier;
+        return supplier == null || Boolean.TRUE.equals(supplier.get());
+    }
+
     @Override
     protected void interactWithBlock(@Nonnull final World world,
                                      @Nonnull final CommandBuffer<EntityStore> commandBuffer,
@@ -97,12 +120,19 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
         // Phase 1: the item is already in the hotbar -> activate its slot.
         for (short slot = 0; slot < hotbar.getCapacity(); slot++) {
             final var stack = hotbar.getItemStack(slot);
-            if (!ItemStack.isEmpty(stack) && itemId.equals(stack.getItemId())) {
-                hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
-                syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
-                LOGGER.at(Level.FINE).log("Pick block: activated hotbar slot %d for '%s'", slot, itemId);
-                return;
+            if (ItemStack.isEmpty(stack) || !itemId.equals(stack.getItemId())) continue;
+
+            if (isMergeWithHotbarEnabled()) {
+                mergeFromContainers(commandBuffer, ref,
+                    commandBuffer.getComponent(ref, InventoryComponent.Storage.getComponentType()),
+                    commandBuffer.getComponent(ref, InventoryComponent.Backpack.getComponentType()),
+                    hotbarComponent, hotbar, slot, itemId);
             }
+
+            hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
+            syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
+            LOGGER.at(Level.FINE).log("Pick block: activated hotbar slot %d for '%s'", slot, itemId);
+            return;
         }
 
         // Phase 2: move one item from storage, then backpack, into the hotbar.
@@ -172,6 +202,52 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
             return pickFromSlot(commandBuffer, ref, source, slot, stack, hotbarComponent, hotbar);
         }
         return false;
+    }
+
+    /**
+     * Fills the hotbar stack at {@code hotbarSlot} with matching items from
+     * storage, then backpack, up to the item's max stack size. Nothing is
+     * lost: each transfer is verified and rolled back into its source slot
+     * when the add fails.
+     */
+    private static void mergeFromContainers(@Nonnull final CommandBuffer<EntityStore> commandBuffer,
+                                            @Nonnull final Ref<EntityStore> ref,
+                                            @Nullable final InventoryComponent storageComponent,
+                                            @Nullable final InventoryComponent backpackComponent,
+                                            @Nonnull final InventoryComponent.Hotbar hotbarComponent,
+                                            @Nonnull final ItemContainer hotbar,
+                                            final short hotbarSlot,
+                                            @Nonnull final String itemId) {
+        for (final var sourceComponent : new InventoryComponent[]{storageComponent, backpackComponent}) {
+            if (sourceComponent == null) continue;
+            final var source = sourceComponent.getInventory();
+
+            for (short slot = 0; slot < source.getCapacity(); slot++) {
+                final var stack = source.getItemStack(slot);
+                if (ItemStack.isEmpty(stack) || !itemId.equals(stack.getItemId())) continue;
+
+                final var hotbarStack = hotbar.getItemStack(hotbarSlot);
+                if (ItemStack.isEmpty(hotbarStack)) return;
+
+                final int space = hotbarStack.getItem().getMaxStack() - hotbarStack.getQuantity();
+                if (space <= 0) return;
+
+                final int amount = Math.min(space, stack.getQuantity());
+
+                final var removeTransaction = source.removeItemStackFromSlot(slot, stack, amount);
+                if (!removeTransaction.succeeded()) continue;
+
+                final var addTransaction = hotbar.addItemStackToSlot(hotbarSlot, stack.withQuantity(amount), true, true);
+                if (!addTransaction.succeeded()) {
+                    // Rollback: put the items back where they came from.
+                    SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, slot, stack.withQuantity(amount));
+                    continue;
+                }
+
+                LOGGER.at(Level.FINE).log("Pick block: merged %dx '%s' from slot %d into hotbar slot %d", amount, itemId, slot, hotbarSlot);
+                if (amount == space) return;
+            }
+        }
     }
 
     /**

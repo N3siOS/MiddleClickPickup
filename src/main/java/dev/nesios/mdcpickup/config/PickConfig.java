@@ -9,8 +9,8 @@ import com.hypixel.hytale.codec.builder.BuilderCodec;
  *
  * <p>The item search and slot movement are performed server-side by the
  * {@code MdcPickup_PickBlock} interaction: hotbar match activates its slot,
- * otherwise one item is moved from storage or backpack into an empty or the
- * active hotbar slot.</p>
+ * otherwise the whole stack is moved from storage or backpack into an empty
+ * or the active hotbar slot.</p>
  */
 public final class PickConfig {
 
@@ -27,10 +27,17 @@ public final class PickConfig {
                     (config, extraInfo) -> config.skipCreative
             )
             .add()
+            .append(
+                    new KeyedCodec<>("MergeWithHotbar", Codec.BOOLEAN),
+                    (config, value, extraInfo) -> config.mergeWithHotbar = value,
+                    (config, extraInfo) -> config.mergeWithHotbar
+            )
+            .add()
             .build();
 
     private boolean enabled = true;
     private boolean skipCreative = true;
+    private boolean mergeWithHotbar = true;
 
     private PickConfig() {
     }
@@ -41,5 +48,14 @@ public final class PickConfig {
 
     public boolean isSkipCreative() {
         return this.skipCreative;
+    }
+
+    /**
+     * When the target block's item is already in the hotbar, fills that stack
+     * with matching items from storage and backpack (up to the max stack
+     * size) before activating the slot.
+     */
+    public boolean isMergeWithHotbar() {
+        return this.mergeWithHotbar;
     }
 }
