@@ -1,7 +1,7 @@
 {
     "Group": "Nesios",
-    "Name": "MdcPickup",
-    "Version": "1.2.0",
+    "Name": "MCPickup",
+    "Version": "1.0.0",
     "Description": "Enables pick-block in Adventure mode: middle-click a block to select the matching item from your inventory.",
     "Authors": [
         {
@@ -17,7 +17,7 @@
         
     },
     "DisabledByDefault": false,
-    "Main": "dev.nesios.mdcpickup.MdcPickupPlugin",
+    "Main": "dev.nesios.mcpickup.MCPickupPlugin",
     "IncludesAssetPack": true,
     "UpdateChecker": {
         "CurseForge": ""

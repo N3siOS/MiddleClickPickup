@@ -1,4 +1,4 @@
-package dev.nesios.mdcpickup.config;
+package dev.nesios.mcpickup.config;
 
 import com.hypixel.hytale.codec.Codec;
 import com.hypixel.hytale.codec.KeyedCodec;
@@ -8,7 +8,7 @@ import com.hypixel.hytale.codec.builder.BuilderCodec;
  * Configuration for the pick-block mapping.
  *
  * <p>The item search and slot movement are performed server-side by the
- * {@code MdcPickup_PickBlock} interaction: hotbar match activates its slot,
+ * {@code MCPickup_PickBlock} interaction: hotbar match activates its slot,
  * otherwise the whole stack is moved from storage or backpack into an empty
  * or the active hotbar slot.</p>
  */

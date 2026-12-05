@@ -20,7 +20,7 @@
       "Effects": {
         "ItemAnimationId": "Interact"
       },
-      "Next": "Nesios_MdcPickup_PickBlock"
+      "Next": "Nesios_MCPickup_PickBlock"
     }
   ]
 }

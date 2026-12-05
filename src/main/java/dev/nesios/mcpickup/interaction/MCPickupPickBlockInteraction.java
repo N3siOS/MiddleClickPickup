@@ -1,4 +1,4 @@
-package dev.nesios.mdcpickup.interaction;
+package dev.nesios.mcpickup.interaction;
 
 import com.hypixel.hytale.codec.builder.BuilderCodec;
 import com.hypixel.hytale.component.CommandBuffer;
@@ -55,21 +55,21 @@ import java.util.logging.Level;
  * inventory components, so the native client sync (inventory updates,
  * equipment network, active slot) applies unchanged.</p>
  */
-public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction {
+public final class MCPickupPickBlockInteraction extends SimpleBlockInteraction {
 
     /**
      * The type id this interaction is registered under in
      * {@code Interaction.CODEC}. Child interaction assets reference it via
-     * {@code {"Type": "MdcPickup_PickBlock"}}.
+     * {@code {"Type": "MCPickup_PickBlock"}}.
      */
-    public static final String INTERACTION_TYPE = "MdcPickup_PickBlock";
+    public static final String INTERACTION_TYPE = "MCPickup_PickBlock";
 
     /**
-     * The codec used to parse {@link MdcPickupPickBlockInteraction} instances.
+     * The codec used to parse {@link MCPickupPickBlockInteraction} instances.
      */
     @Nonnull
-    public static final BuilderCodec<MdcPickupPickBlockInteraction> CODEC =
-        BuilderCodec.builder(MdcPickupPickBlockInteraction.class, MdcPickupPickBlockInteraction::new, SimpleBlockInteraction.CODEC)
+    public static final BuilderCodec<MCPickupPickBlockInteraction> CODEC =
+        BuilderCodec.builder(MCPickupPickBlockInteraction.class, MCPickupPickBlockInteraction::new, SimpleBlockInteraction.CODEC)
             .documentation("Performs a server-side 'block pick': selects the target block's item in the hotbar if owned there, otherwise moves one from storage or backpack into an empty or the active hotbar slot.")
             .build();
 
