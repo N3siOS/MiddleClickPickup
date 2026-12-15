@@ -17,6 +17,7 @@ import com.hypixel.hytale.server.core.modules.interaction.interaction.config.cli
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
+import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import org.joml.Vector3i;
 
@@ -103,12 +104,13 @@ public final class MCPickupPickBlockInteraction extends SimpleBlockInteraction {
                                      @Nonnull final InteractionType type,
                                      @Nonnull final InteractionContext context,
                                      @Nullable final ItemStack itemInHand,
+                                     @Nonnull final ChunkGrid chunkGrid,
                                      @Nonnull final Vector3i targetBlock,
                                      @Nonnull final CooldownHandler cooldownHandler) {
         final var ref = resolveActingEntity(context);
         if (ref == null) return;
 
-        final var blockType = getTargetBlockType(world, targetBlock);
+        final var blockType = getTargetBlockType(chunkGrid, targetBlock);
         if (blockType == null) return;
 
         final var item = blockType.getItem();
@@ -149,6 +151,7 @@ public final class MCPickupPickBlockInteraction extends SimpleBlockInteraction {
                                              @Nonnull final InteractionContext context,
                                              @Nullable final ItemStack itemInHand,
                                              @Nonnull final World world,
+                                             @Nonnull final ChunkGrid chunkGrid,
                                              @Nonnull final Vector3i targetBlock) {
         // No client-side simulation needed; the server performs the pick.
     }
@@ -170,12 +173,11 @@ public final class MCPickupPickBlockInteraction extends SimpleBlockInteraction {
      * {@code BreakBlockInteraction}.
      */
     @Nullable
-    private static BlockType getTargetBlockType(@Nonnull final World world, @Nonnull final Vector3i targetBlock) {
-        final var chunkStore = world.getChunkStore();
-        final var sectionReference = chunkStore.getChunkSectionReferenceAtBlock(targetBlock.x, targetBlock.y, targetBlock.z);
+    private static BlockType getTargetBlockType(@Nonnull final ChunkGrid chunkGrid, @Nonnull final Vector3i targetBlock) {
+        final var sectionReference = chunkGrid.getChunkSectionReferenceAtBlock(targetBlock.x, targetBlock.y, targetBlock.z);
         if (sectionReference == null || !sectionReference.isValid()) return null;
 
-        final var blockSection = chunkStore.getStore().getComponent(sectionReference, BlockSection.getComponentType());
+        final var blockSection = chunkGrid.getStore().getComponent(sectionReference, BlockSection.getComponentType());
         if (blockSection == null) return null;
 
         return BlockType.getAssetMap().getAsset(blockSection.get(targetBlock.x, targetBlock.y, targetBlock.z));

@@ -1,7 +1,7 @@
 # MCPickup
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue)]()
-[![Hytale](https://img.shields.io/badge/Hytale-0.7.7-green)]()
+[![Version](https://img.shields.io/badge/version-1.1.0-blue)]()
+[![Hytale](https://img.shields.io/badge/Hytale-0.8.0-green)]()
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)]()
 
 A Hytale server mod that enables **pick-block in Adventure mode**: middle-click a block to select the matching item from your inventory, just like in Creative mode.
@@ -35,7 +35,7 @@ In Creative mode the mod stays out of the way (`SkipCreative`): vanilla pick-blo
 
 ## Compatibility
 
-- Hytale **0.7.7** (`ServerVersion`: `>=0.7.7 <0.8.0`)
+- Hytale **0.8.0** (`ServerVersion`: `>=0.8.0 <0.9.0`)
 - Java **25**
 - Server-side only
 - No client mod needed
@@ -62,7 +62,7 @@ cd MiddleClickPickup
 ./gradlew build
 ```
 
-The JAR is generated in `build/libs/MCPickup-1.0.0.jar`.
+The JAR is generated in `build/libs/MCPickup-1.1.0.jar`.
 
 On Windows, use `gradlew.bat build` instead of `./gradlew build`.
 
@@ -115,13 +115,13 @@ This message may appear from the second server start onwards. It is harmless: Hy
 
 ### The pick does nothing
 
-1. Make sure the loaded JAR is `MCPickup-1.0.0.jar` (an older `MCPickup-1.0.0.jar` or `MCPickup-<old>.jar` left in `mods/` can cause a duplicate or a stale binding).
+1. Make sure the loaded JAR is `MCPickup-1.1.0.jar` (an older `MCPickup-1.1.0.jar` or `MCPickup-<old>.jar` left in `mods/` can cause a duplicate or a stale binding).
 2. Try with an empty hand — in vanilla, the `Pick` interaction is only available with an empty hand; the mod makes it available with any held item.
 3. Try with the same block present in your inventory.
 
 ## AI-assisted development
 
-> **Note:** this mod was created with the help of an AI coding assistant (implementation, debugging and documentation). The behaviour is based on Hytale's official shared server sources (0.7.7). Feel free to review the code — it is intentionally small and follows the game's official interaction and inventory patterns.
+> **Note:** this mod was created with the help of an AI coding assistant (implementation, debugging and documentation). The behaviour is based on Hytale's official shared server sources (0.8.0). Feel free to review the code — it is intentionally small and follows the game's official interaction and inventory patterns.
 
 ## License
 
