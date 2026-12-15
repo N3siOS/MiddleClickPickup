@@ -38,7 +38,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.hypixel.hytale:Server:0.7.7")
+    compileOnly("com.hypixel.hytale:Server:0.8.0")
 }
 
 tasks.named<Jar>("jar") {

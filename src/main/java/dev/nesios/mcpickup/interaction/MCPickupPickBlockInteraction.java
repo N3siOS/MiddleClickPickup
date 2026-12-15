@@ -1,4 +1,4 @@
-package dev.nesios.mdcpickup.interaction;
+package dev.nesios.mcpickup.interaction;
 
 import com.hypixel.hytale.codec.builder.BuilderCodec;
 import com.hypixel.hytale.component.CommandBuffer;
@@ -17,11 +17,13 @@ import com.hypixel.hytale.server.core.modules.interaction.interaction.config.cli
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection;
+import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import org.joml.Vector3i;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
@@ -39,9 +41,11 @@ import java.util.logging.Level;
  *   <li>If the target block's item is already in the hotbar, the matching
  *       slot becomes the active slot.</li>
  *   <li>Otherwise the whole stack is moved from storage (then backpack) into
- *       an empty hotbar slot, or into the active slot when the hotbar is full
- *       (the displaced stack is put back into storage and drops only if the
- *       whole inventory is full).</li>
+ *       an empty hotbar slot, or into the first hotbar slot that holds
+ *       neither a weapon nor a tool (the displaced stack is put back into
+ *       storage and drops only if the whole inventory is full). Hotbar slots
+ *       holding a weapon or a tool are never displaced; if every slot holds
+ *       a weapon or a tool, nothing happens.</li>
  *   <li>If the player owns the item nowhere, nothing happens.</li>
  * </ul>
  *
@@ -52,25 +56,47 @@ import java.util.logging.Level;
  * inventory components, so the native client sync (inventory updates,
  * equipment network, active slot) applies unchanged.</p>
  */
-public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction {
+public final class MCPickupPickBlockInteraction extends SimpleBlockInteraction {
 
     /**
      * The type id this interaction is registered under in
      * {@code Interaction.CODEC}. Child interaction assets reference it via
-     * {@code {"Type": "MdcPickup_PickBlock"}}.
+     * {@code {"Type": "MCPickup_PickBlock"}}.
      */
-    public static final String INTERACTION_TYPE = "MdcPickup_PickBlock";
+    public static final String INTERACTION_TYPE = "MCPickup_PickBlock";
 
     /**
-     * The codec used to parse {@link MdcPickupPickBlockInteraction} instances.
+     * The codec used to parse {@link MCPickupPickBlockInteraction} instances.
      */
     @Nonnull
-    public static final BuilderCodec<MdcPickupPickBlockInteraction> CODEC =
-        BuilderCodec.builder(MdcPickupPickBlockInteraction.class, MdcPickupPickBlockInteraction::new, SimpleBlockInteraction.CODEC)
+    public static final BuilderCodec<MCPickupPickBlockInteraction> CODEC =
+        BuilderCodec.builder(MCPickupPickBlockInteraction.class, MCPickupPickBlockInteraction::new, SimpleBlockInteraction.CODEC)
             .documentation("Performs a server-side 'block pick': selects the target block's item in the hotbar if owned there, otherwise moves one from storage or backpack into an empty or the active hotbar slot.")
             .build();
 
     private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
+
+    /**
+     * Supplies the {@code MergeWithHotbar} config option. Set by the plugin
+     * during {@code setup()}; {@code null} (or a {@code null} value) means
+     * the default, enabled behaviour.
+     */
+    @Nullable
+    private static volatile Supplier<Boolean> mergeWithHotbarSupplier;
+
+    /**
+     * Wires the {@code MergeWithHotbar} config option into this interaction.
+     * The supplier is read on every pick, so runtime config changes apply
+     * immediately.
+     */
+    public static void setMergeWithHotbarSupplier(@Nullable final Supplier<Boolean> supplier) {
+        mergeWithHotbarSupplier = supplier;
+    }
+
+    private static boolean isMergeWithHotbarEnabled() {
+        final var supplier = mergeWithHotbarSupplier;
+        return supplier == null || Boolean.TRUE.equals(supplier.get());
+    }
 
     @Override
     protected void interactWithBlock(@Nonnull final World world,
@@ -78,12 +104,13 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
                                      @Nonnull final InteractionType type,
                                      @Nonnull final InteractionContext context,
                                      @Nullable final ItemStack itemInHand,
+                                     @Nonnull final ChunkGrid chunkGrid,
                                      @Nonnull final Vector3i targetBlock,
                                      @Nonnull final CooldownHandler cooldownHandler) {
         final var ref = resolveActingEntity(context);
         if (ref == null) return;
 
-        final var blockType = getTargetBlockType(world, targetBlock);
+        final var blockType = getTargetBlockType(chunkGrid, targetBlock);
         if (blockType == null) return;
 
         final var item = blockType.getItem();
@@ -97,12 +124,19 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
         // Phase 1: the item is already in the hotbar -> activate its slot.
         for (short slot = 0; slot < hotbar.getCapacity(); slot++) {
             final var stack = hotbar.getItemStack(slot);
-            if (!ItemStack.isEmpty(stack) && itemId.equals(stack.getItemId())) {
-                hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
-                syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
-                LOGGER.at(Level.FINE).log("Pick block: activated hotbar slot %d for '%s'", slot, itemId);
-                return;
+            if (ItemStack.isEmpty(stack) || !itemId.equals(stack.getItemId())) continue;
+
+            if (isMergeWithHotbarEnabled()) {
+                mergeFromContainers(commandBuffer, ref,
+                    commandBuffer.getComponent(ref, InventoryComponent.Storage.getComponentType()),
+                    commandBuffer.getComponent(ref, InventoryComponent.Backpack.getComponentType()),
+                    hotbarComponent, hotbar, slot, itemId);
             }
+
+            hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
+            syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
+            LOGGER.at(Level.FINE).log("Pick block: activated hotbar slot %d for '%s'", slot, itemId);
+            return;
         }
 
         // Phase 2: move one item from storage, then backpack, into the hotbar.
@@ -117,6 +151,7 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
                                              @Nonnull final InteractionContext context,
                                              @Nullable final ItemStack itemInHand,
                                              @Nonnull final World world,
+                                             @Nonnull final ChunkGrid chunkGrid,
                                              @Nonnull final Vector3i targetBlock) {
         // No client-side simulation needed; the server performs the pick.
     }
@@ -138,12 +173,11 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
      * {@code BreakBlockInteraction}.
      */
     @Nullable
-    private static BlockType getTargetBlockType(@Nonnull final World world, @Nonnull final Vector3i targetBlock) {
-        final var chunkStore = world.getChunkStore();
-        final var sectionReference = chunkStore.getChunkSectionReferenceAtBlock(targetBlock.x, targetBlock.y, targetBlock.z);
+    private static BlockType getTargetBlockType(@Nonnull final ChunkGrid chunkGrid, @Nonnull final Vector3i targetBlock) {
+        final var sectionReference = chunkGrid.getChunkSectionReferenceAtBlock(targetBlock.x, targetBlock.y, targetBlock.z);
         if (sectionReference == null || !sectionReference.isValid()) return null;
 
-        final var blockSection = chunkStore.getStore().getComponent(sectionReference, BlockSection.getComponentType());
+        final var blockSection = chunkGrid.getStore().getComponent(sectionReference, BlockSection.getComponentType());
         if (blockSection == null) return null;
 
         return BlockType.getAssetMap().getAsset(blockSection.get(targetBlock.x, targetBlock.y, targetBlock.z));
@@ -172,6 +206,52 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
             return pickFromSlot(commandBuffer, ref, source, slot, stack, hotbarComponent, hotbar);
         }
         return false;
+    }
+
+    /**
+     * Fills the hotbar stack at {@code hotbarSlot} with matching items from
+     * storage, then backpack, up to the item's max stack size. Nothing is
+     * lost: each transfer is verified and rolled back into its source slot
+     * when the add fails.
+     */
+    private static void mergeFromContainers(@Nonnull final CommandBuffer<EntityStore> commandBuffer,
+                                            @Nonnull final Ref<EntityStore> ref,
+                                            @Nullable final InventoryComponent storageComponent,
+                                            @Nullable final InventoryComponent backpackComponent,
+                                            @Nonnull final InventoryComponent.Hotbar hotbarComponent,
+                                            @Nonnull final ItemContainer hotbar,
+                                            final short hotbarSlot,
+                                            @Nonnull final String itemId) {
+        for (final var sourceComponent : new InventoryComponent[]{storageComponent, backpackComponent}) {
+            if (sourceComponent == null) continue;
+            final var source = sourceComponent.getInventory();
+
+            for (short slot = 0; slot < source.getCapacity(); slot++) {
+                final var stack = source.getItemStack(slot);
+                if (ItemStack.isEmpty(stack) || !itemId.equals(stack.getItemId())) continue;
+
+                final var hotbarStack = hotbar.getItemStack(hotbarSlot);
+                if (ItemStack.isEmpty(hotbarStack)) return;
+
+                final int space = hotbarStack.getItem().getMaxStack() - hotbarStack.getQuantity();
+                if (space <= 0) return;
+
+                final int amount = Math.min(space, stack.getQuantity());
+
+                final var removeTransaction = source.removeItemStackFromSlot(slot, stack, amount);
+                if (!removeTransaction.succeeded()) continue;
+
+                final var addTransaction = hotbar.addItemStackToSlot(hotbarSlot, stack.withQuantity(amount), true, true);
+                if (!addTransaction.succeeded()) {
+                    // Rollback: put the items back where they came from.
+                    SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, slot, stack.withQuantity(amount));
+                    continue;
+                }
+
+                LOGGER.at(Level.FINE).log("Pick block: merged %dx '%s' from slot %d into hotbar slot %d", amount, itemId, slot, hotbarSlot);
+                if (amount == space) return;
+            }
+        }
     }
 
     /**
@@ -208,31 +288,45 @@ public final class MdcPickupPickBlockInteraction extends SimpleBlockInteraction 
             return true;
         }
 
-        // Fallback: the hotbar is full -> swap with the active slot.
-        final byte activeSlot = hotbarComponent.getActiveSlot();
-        if (activeSlot == InventoryComponent.INACTIVE_SLOT_INDEX) return false;
+        // Fallback: the first hotbar slot that holds neither a weapon nor a
+        // tool. Weapons and tools are never displaced by a pick.
+        for (short slot = 0; slot < hotbar.getCapacity(); slot++) {
+            final var occupiedStack = hotbar.getItemStack(slot);
+            if (ItemStack.isEmpty(occupiedStack) || isWeaponOrTool(occupiedStack)) continue;
 
-        final var activeStack = hotbar.getItemStack(activeSlot);
-        if (ItemStack.isEmpty(activeStack)) return false;
+            final var removeTransaction = source.removeItemStackFromSlot(sourceSlot, sourceStack, fullStack.getQuantity());
+            if (!removeTransaction.succeeded()) return false;
 
-        final var removeTransaction = source.removeItemStackFromSlot(sourceSlot, sourceStack, fullStack.getQuantity());
-        if (!removeTransaction.succeeded()) return false;
+            final var replaceTransaction = hotbar.replaceItemStackInSlot(slot, occupiedStack, fullStack);
+            if (!replaceTransaction.succeeded()) {
+                SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, sourceSlot, fullStack);
+                return false;
+            }
 
-        final var replaceTransaction = hotbar.replaceItemStackInSlot(activeSlot, activeStack, fullStack);
-        if (!replaceTransaction.succeeded()) {
-            SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, source, sourceSlot, fullStack);
-            return false;
+            // Put the displaced stack back into hotbar/storage/backpack; it drops
+            // only when the whole inventory is full (native addOrDrop semantics).
+            final var combined = InventoryComponent.getCombined(commandBuffer, ref, InventoryComponent.HOTBAR_STORAGE_BACKPACK);
+            SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, combined, occupiedStack);
+
+            hotbarComponent.setActiveSlot((byte) slot, ref, commandBuffer);
+            syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
+            LOGGER.at(Level.FINE).log("Pick block: swapped %dx '%s' into hotbar slot %d", fullStack.getQuantity(), fullStack.getItemId(), slot);
+            return true;
         }
 
-        // Put the displaced stack back into hotbar/storage/backpack; it drops
-        // only when the whole inventory is full (native addOrDrop semantics).
-        final var combined = InventoryComponent.getCombined(commandBuffer, ref, InventoryComponent.HOTBAR_STORAGE_BACKPACK);
-        SimpleItemContainer.addOrDropItemStack(commandBuffer, ref, combined, activeStack);
-        // The active slot itself did not change, but its content did: re-assert
-        // it so the client re-reads the slot and refreshes the held item.
-        syncActiveSlotToClient(commandBuffer, ref, hotbarComponent);
-        LOGGER.at(Level.FINE).log("Pick block: swapped %dx '%s' into active hotbar slot %d", fullStack.getQuantity(), fullStack.getItemId(), activeSlot);
-        return true;
+        // Every hotbar slot holds a weapon or a tool: nothing is displaced.
+        LOGGER.at(Level.FINE).log("Pick block: no usable hotbar slot for '%s' (hotbar full of weapons/tools)", fullStack.getItemId());
+        return false;
+    }
+
+    /**
+     * Determines whether the stack holds a weapon or a tool, using the same
+     * classification as the native {@code InventoryUtils} pickup routing.
+     */
+    private static boolean isWeaponOrTool(@Nullable final ItemStack stack) {
+        if (ItemStack.isEmpty(stack)) return false;
+        final var item = stack.getItem();
+        return item != null && (item.getWeapon() != null || item.getTool() != null);
     }
 
     /**

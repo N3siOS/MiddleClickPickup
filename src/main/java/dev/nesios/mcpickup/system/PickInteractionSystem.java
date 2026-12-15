@@ -1,4 +1,4 @@
-package dev.nesios.mdcpickup.system;
+package dev.nesios.mcpickup.system;
 
 import com.hypixel.hytale.component.ArchetypeChunk;
 import com.hypixel.hytale.component.CommandBuffer;
@@ -14,7 +14,7 @@ import com.hypixel.hytale.server.core.modules.interaction.Interactions;
 import com.hypixel.hytale.server.core.modules.interaction.interaction.config.RootInteraction;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import com.hypixel.hytale.server.core.util.Config;
-import dev.nesios.mdcpickup.config.PickConfig;
+import dev.nesios.mcpickup.config.PickConfig;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -31,8 +31,8 @@ import java.util.logging.Level;
  * players.</p>
  *
  * <p>The chain itself ends in the mod's server-side
- * {@code MdcPickup_PickBlock} interaction, which performs the pick (see
- * {@link dev.nesios.mdcpickup.interaction.MdcPickupPickBlockInteraction}).</p>
+ * {@code MCPickup_PickBlock} interaction, which performs the pick (see
+ * {@link dev.nesios.mcpickup.interaction.MCPickupPickBlockInteraction}).</p>
  */
 public final class PickInteractionSystem extends EntityTickingSystem<EntityStore> {
 
@@ -41,9 +41,9 @@ public final class PickInteractionSystem extends EntityTickingSystem<EntityStore
 
     /**
      * Root interaction added by this mod. It must match the asset file in
-     * {@code Server/Item/RootInteractions/Nesios_MdcPickup_Pick.json}.
+     * {@code Server/Item/RootInteractions/Nesios_MCPickup_Pick.json}.
      */
-    public static final String PICK_ROOT_INTERACTION_ID = "Nesios_MdcPickup_Pick";
+    public static final String PICK_ROOT_INTERACTION_ID = "Nesios_MCPickup_Pick";
 
     @Nonnull
     private static final Query<EntityStore> QUERY = Query.and(Player.getComponentType());
