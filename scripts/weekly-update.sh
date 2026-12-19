@@ -222,5 +222,5 @@ else
     info "Not pushing. To publish: git push -u origin $ARCHIVE_BRANCH && git push -u origin dev"
 fi
 
-printf '\nDone.\n  Mod version   : %s (dev)\n  Archive branch: %s (from main)\n  Source        : %s (%s)\n  Server jar    : %s\n  Mod jar       : %s\n' \
+printf '\nDone.\n  Mod version   : %s (dev)\n  Archive branch: %s (from main)\n  Source        : %s (%s)\n  Server jar    : %s\n  Mod jar       : %s (not committed; attach it to the GitHub release)\n' \
     "$NEW_VERSION" "$ARCHIVE_BRANCH" "$SOURCE_COMMIT" "$SOURCE_DATE" "$SERVER_JAR" "$JAR"

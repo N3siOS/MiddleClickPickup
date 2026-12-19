@@ -7,3 +7,7 @@ build/
 out/
 run/
 logs/
+
+# Built jars are release assets, never committed.
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
