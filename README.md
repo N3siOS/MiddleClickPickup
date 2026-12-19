@@ -75,14 +75,15 @@ The `manifest.json` inside `src/main/resources/` is generated/updated automatica
 1. Fetches `/var/home/Nesios/Documents/GitHub/hytale-shared-source` and updates its `release` branch.
 2. Builds the Hytale server from those sources (Maven wrapper).
 3. Compiles the mod against that freshly built server JAR to check API compatibility. If the check fails, the script stops without touching the version.
-4. Bumps the version in `gradle.properties` (e.g. `1.1.0` → `1.1.1`) and builds `build/libs/MCPickup-<version>.jar`.
+4. Switches to `dev` (fast-forwarding it from `main` if the previous `dev` was merged), bumps the version in `gradle.properties` (e.g. `1.1.0` → `1.1.1`), builds `build/libs/MCPickup-<version>.jar` and commits the bump on `dev`.
+5. Archives the validated `main` release on branch `old/<mod-version>-<hytale-version>` (e.g. `old/1.1.0-0.8.0`), created from `main` if missing.
 
 ```bash
-scripts/weekly-update.sh           # check, bump version, build
-scripts/weekly-update.sh --commit  # same, then commit the version bump
+scripts/weekly-update.sh           # check, bump, build, commit on dev, create archive branch
+scripts/weekly-update.sh --push    # same, then push the archive branch and dev
 ```
 
-The script auto-detects a JDK 25 (`JAVA_HOME` can be set to override). Build logs are kept in `logs/weekly-update/`. `HYTALE_SOURCE_DIR` and `HYTALE_SOURCE_BRANCH` can override the source directory and branch.
+Once `dev` is validated, merge it into `main`. The script auto-detects a JDK 25 (`JAVA_HOME` can be set to override). Build logs are kept in `logs/weekly-update/`. `HYTALE_SOURCE_DIR` and `HYTALE_SOURCE_BRANCH` can override the source directory and branch.
 
 ## Configuration
 

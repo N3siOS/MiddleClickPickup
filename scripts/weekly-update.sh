@@ -5,30 +5,33 @@
 # 1. Fetches the Hytale shared source repository.
 # 2. Builds the server from those sources and compiles the mod against the
 #    resulting jar to verify API compatibility.
-# 3. If the mod still compiles, bumps the mod's version (1.1.0 -> 1.1.1) and
-#    builds the release jar.
+# 3. On the dev branch: bumps the mod version (1.1.0 -> 1.1.1), builds the
+#    release jar and commits the version bump.
+# 4. Archives the validated main build on old/<mod-version>-<hytale-version>
+#    (created from main when missing).
+# 5. With --push: pushes that archive branch, then dev.
 #
 # Usage:
-#   scripts/weekly-update.sh [--commit]
+#   scripts/weekly-update.sh [--push]
 #
 # Environment overrides:
-#   HYTALE_SOURCE_DIR     shared source checkout (default: /var/home/Nesios/Documents/GitHub/hytale-shared-source)
-#   HYTALE_SOURCE_BRANCH  branch to build (default: release)
+#   HYTALE_SOURCE_DIR         shared source checkout (default: /var/home/Nesios/Documents/GitHub/hytale-shared-source)
+#   HYTALE_SOURCE_BRANCH      branch to build (default: release)
 #   HYTALE_SOURCE_NO_FETCH=1  skip git fetch (use the checkout as-is)
-#   JAVA_HOME             JDK 25 installation (auto-detected if unset)
+#   JAVA_HOME                 JDK 25 installation (auto-detected if unset)
 
 set -euo pipefail
 
 MOD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="${HYTALE_SOURCE_DIR:-/var/home/Nesios/Documents/GitHub/hytale-shared-source}"
 SOURCE_BRANCH="${HYTALE_SOURCE_BRANCH:-release}"
-COMMIT=0
+PUSH=0
 
 for arg in "$@"; do
     case "$arg" in
-        --commit) COMMIT=1 ;;
+        --push) PUSH=1 ;;
         -h|--help)
-            sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         *)
@@ -70,6 +73,34 @@ JAVA_HOME="$(find_java)" || fail "JDK 25 not found. Set JAVA_HOME to a JDK 25 in
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
 info "Using Java: $("$JAVA_HOME/bin/java" -version 2>&1 | head -n 1)"
+
+# ---------------------------------------------------------------------------
+# Repository state: work on dev, keep main as the validated release
+# ---------------------------------------------------------------------------
+cd "$MOD_DIR"
+[ -d .git ] || fail "$MOD_DIR is not a git repository."
+[ -z "$(git status --porcelain)" ] || fail "Mod repository has uncommitted changes; commit or stash them first."
+git show-ref --verify --quiet refs/heads/main || fail "Branch 'main' not found."
+
+# Capture the validated main release before touching dev (used for the archive branch).
+main_prop() {
+    git show "main:gradle.properties" | sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" | head -n 1
+}
+MAIN_VERSION="$(main_prop version)"
+MAIN_HYTALE_VERSION="$(main_prop hytale_version)"
+[ -n "$MAIN_VERSION" ] && [ -n "$MAIN_HYTALE_VERSION" ] || fail "Could not read version/hytale_version from main:gradle.properties."
+ARCHIVE_BRANCH="old/${MAIN_VERSION}-${MAIN_HYTALE_VERSION}"
+
+if git show-ref --verify --quiet refs/heads/dev; then
+    git checkout --quiet dev
+    if git merge-base --is-ancestor dev main; then
+        # dev was merged into main since the last run: pick up main's state.
+        git merge --ff-only --quiet main
+    fi
+else
+    git checkout --quiet -b dev main
+fi
+info "Branch: $(git branch --show-current) ($(git rev-parse --short HEAD))"
 
 LOG_DIR="$MOD_DIR/logs/weekly-update"
 mkdir -p "$LOG_DIR"
@@ -120,7 +151,6 @@ info "Server jar: $SERVER_JAR"
 # ---------------------------------------------------------------------------
 # Compatibility check
 # ---------------------------------------------------------------------------
-cd "$MOD_DIR"
 COMPAT_LOG="$LOG_DIR/compatibility-check.log"
 
 info "Checking mod compatibility against the built server..."
@@ -132,7 +162,7 @@ fi
 info "Mod is compatible with shared source $SOURCE_COMMIT."
 
 # ---------------------------------------------------------------------------
-# Minor version bump + release build
+# Version bump + release build on dev
 # ---------------------------------------------------------------------------
 PROPS="$MOD_DIR/gradle.properties"
 MANIFEST="$MOD_DIR/src/main/resources/manifest.json"
@@ -140,7 +170,7 @@ OLD_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$PROPS" | head -
 [[ "$OLD_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || fail "Unexpected version '$OLD_VERSION' in $PROPS"
 NEW_VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
 
-info "Bumping version: $OLD_VERSION -> $NEW_VERSION"
+info "Bumping version on dev: $OLD_VERSION -> $NEW_VERSION"
 PROPS_BAK="$(mktemp)"
 MANIFEST_BAK="$(mktemp)"
 cp "$PROPS" "$PROPS_BAK"
@@ -162,19 +192,35 @@ JAR="$MOD_DIR/build/libs/MCPickup-$NEW_VERSION.jar"
 [ -f "$JAR" ] || fail "Build finished but $JAR was not produced."
 info "Release build: $JAR"
 
-# ---------------------------------------------------------------------------
-# Optional commit
-# ---------------------------------------------------------------------------
-if [ "$COMMIT" -eq 1 ]; then
-    FILES=(gradle.properties src/main/resources/manifest.json)
-    if ! git -C "$MOD_DIR" diff --quiet -- "${FILES[@]}"; then
-        git -C "$MOD_DIR" add "${FILES[@]}"
-        git -C "$MOD_DIR" commit -m "Release MCPickup $NEW_VERSION"
-        info "Committed version bump to $NEW_VERSION."
-    else
-        info "No changes to commit."
-    fi
+git add gradle.properties src/main/resources/manifest.json
+if ! git diff --cached --quiet; then
+    git commit --quiet -m "Release MCPickup $NEW_VERSION"
+    info "Committed on dev: Release MCPickup $NEW_VERSION"
+else
+    info "No changes to commit on dev."
 fi
 
-printf '\nDone.\n  Mod version : %s\n  Source      : %s (%s)\n  Server jar  : %s\n  Mod jar     : %s\n' \
-    "$NEW_VERSION" "$SOURCE_COMMIT" "$SOURCE_DATE" "$SERVER_JAR" "$JAR"
+# ---------------------------------------------------------------------------
+# Archive the validated main build on old/<mod-version>-<hytale-version>
+# ---------------------------------------------------------------------------
+if git show-ref --verify --quiet "refs/heads/$ARCHIVE_BRANCH"; then
+    info "Archive branch $ARCHIVE_BRANCH already exists."
+else
+    git branch "$ARCHIVE_BRANCH" main
+    info "Created archive branch $ARCHIVE_BRANCH from main."
+fi
+
+# ---------------------------------------------------------------------------
+# Push
+# ---------------------------------------------------------------------------
+if [ "$PUSH" -eq 1 ]; then
+    info "Pushing $ARCHIVE_BRANCH and dev..."
+    git push -u origin "$ARCHIVE_BRANCH" || fail "Failed to push $ARCHIVE_BRANCH."
+    git push -u origin dev || fail "Failed to push dev."
+    info "Pushed $ARCHIVE_BRANCH and dev."
+else
+    info "Not pushing. To publish: git push -u origin $ARCHIVE_BRANCH && git push -u origin dev"
+fi
+
+printf '\nDone.\n  Mod version   : %s (dev)\n  Archive branch: %s (from main)\n  Source        : %s (%s)\n  Server jar    : %s\n  Mod jar       : %s\n' \
+    "$NEW_VERSION" "$ARCHIVE_BRANCH" "$SOURCE_COMMIT" "$SOURCE_DATE" "$SERVER_JAR" "$JAR"
