@@ -5,8 +5,8 @@
 # 1. Fetches the Hytale shared source repository.
 # 2. Builds the server from those sources and compiles the mod against the
 #    resulting jar to verify API compatibility.
-# 3. If the mod still compiles, bumps the mod's minor version and builds the
-#    release jar.
+# 3. If the mod still compiles, bumps the mod's version (1.1.0 -> 1.1.1) and
+#    builds the release jar.
 #
 # Usage:
 #   scripts/weekly-update.sh [--commit]
@@ -138,7 +138,7 @@ PROPS="$MOD_DIR/gradle.properties"
 MANIFEST="$MOD_DIR/src/main/resources/manifest.json"
 OLD_VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$PROPS" | head -n 1)"
 [[ "$OLD_VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || fail "Unexpected version '$OLD_VERSION' in $PROPS"
-NEW_VERSION="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0"
+NEW_VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
 
 info "Bumping version: $OLD_VERSION -> $NEW_VERSION"
 PROPS_BAK="$(mktemp)"
