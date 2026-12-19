@@ -38,7 +38,12 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.hypixel.hytale:Server:0.8.0")
+    val localServerJar = providers.gradleProperty("hytaleServerJar").orNull
+    if (localServerJar.isNullOrBlank()) {
+        compileOnly("com.hypixel.hytale:Server:${property("hytale_version")}")
+    } else {
+        compileOnly(files(localServerJar))
+    }
 }
 
 tasks.named<Jar>("jar") {
