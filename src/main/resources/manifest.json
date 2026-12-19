@@ -1,7 +1,7 @@
 {
     "Group": "Nesios",
     "Name": "MCPickup",
-    "Version": "1.1.0",
+    "Version": "1.1.1",
     "Description": "Enables pick-block in Adventure mode: middle-click a block to select the matching item from your inventory.",
     "Authors": [
         {
